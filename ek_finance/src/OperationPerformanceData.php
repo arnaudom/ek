@@ -153,6 +153,11 @@ class OperationPerformanceData {
         ];
 
         foreach ($projects as $pcode => $data) {
+            // Ignore sales records whose project reference has no project record.
+            if (!array_key_exists($pcode, $statuses)) {
+                continue;
+            }
+
             $revenue = round($data['invoice_amount'] ?? 0, $this->rounding);
             $cost = round($data['purchase_amount'] ?? 0, $this->rounding);
             $totalInvoice = round($totalProjectValues[$pcode]['invoice'] ?? 0, $this->rounding);

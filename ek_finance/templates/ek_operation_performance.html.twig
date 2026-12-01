@@ -126,6 +126,7 @@
         {% endfor %}
         {# Totals row #}
         <tr class='total-row'>
+            <td class='center'></td>
             <td class='left'><strong>{{ 'Totals'|trans }}</strong></td>
             <td class='center'></td>
             <td class='right'><strong><span id='op-selected-revenue'>{{ items.totals.revenue|number_format(rounding) }}</span></strong></td>
@@ -138,7 +139,6 @@
             <td class='right {% if items.totals.project_gm_percent < 0 %}red{% endif %}'>
                 <strong>{{ items.totals.project_gm_percent }}%</strong>
             </td>
-            <td class='center'></td>
         </tr>
     {% endif %}
     </tbody>
