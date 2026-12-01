@@ -79,7 +79,6 @@ class NewAddressBookForm extends FormBase {
                 } elseif ($value > 0) {
                     $warn = 1;
                 }
-
                 
             }
 
