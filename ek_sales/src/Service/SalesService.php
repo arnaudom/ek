@@ -6,6 +6,9 @@ use Drupal\Component\Utility\Xss;
 use Drupal\Core\Cache\Cache;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Database\Database;
+use Drupal\ek_admin\Access\AccessCheck;
+use Drupal\ek_products\ItemData;
+use Drupal\ek_sales\SalesSettings;
 use Drupal\file\Entity\File;
 use Drupal\Core\File\FileSystemInterface;
 use Drupal\Core\File\FileExists;
@@ -638,6 +641,393 @@ class SalesService implements SalesServiceInterface {
       'message' => "The {$doc_type} document updated successfully.",
       'updated_fields' => $updated_field_names,
       'serial' => $record->serial,
+    ];
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function createQuotation(array $data) {
+
+    // Company access, same list as the Quotation form.
+    $company = AccessCheck::CompanyListByUid();
+
+    if (empty($data['head']) || !is_numeric($data['head']) || !isset($company[(int) $data['head']])) {
+      throw new \InvalidArgumentException('Invalid or missing head (company not accessible).');
+    }
+    $head = (int) $data['head'];
+
+    if (!empty($data['allocation'])) {
+      if (!is_numeric($data['allocation']) || !isset($company[(int) $data['allocation']])) {
+        throw new \InvalidArgumentException('Invalid allocation (company not accessible).');
+      }
+      $allocation = (int) $data['allocation'];
+    }
+    elseif (count($company) == 1) {
+      $allocation = (int) key($company);
+    }
+    else {
+      $allocation = $head;
+    }
+
+    if (empty($data['client']) || !is_numeric($data['client'])) {
+      throw new \InvalidArgumentException('Invalid or missing client (address book ID required).');
+    }
+    $client = (int) $data['client'];
+    $sup = $this->extdb->select('ek_address_book', 'a')
+      ->fields('a', ['shortname'])
+      ->condition('id', $client)
+      ->execute()
+      ->fetchField();
+    if ($sup === FALSE) {
+      throw new \InvalidArgumentException("Unknown client ID={$client}.");
+    }
+
+    $date_input = $data['date'] ?? '';
+    $date_object = \DateTime::createFromFormat('Y-m-d', (string) $date_input);
+    if (!$date_object || $date_object->format('Y-m-d') !== $date_input) {
+      throw new \InvalidArgumentException('Invalid or missing date. Format Y-m-d required.');
+    }
+
+    $currency = trim((string) ($data['currency'] ?? ''));
+    if ($currency === '' || strlen($currency) > 5) {
+      throw new \InvalidArgumentException('Invalid or missing currency.');
+    }
+
+    // Incoterm: name|rate, '0|0' when not applicable (as the form).
+    $incoterm_name = trim((string) ($data['incoterm'] ?? '0'));
+    if ($incoterm_name === '') {
+      $incoterm_name = '0';
+    }
+    if ($incoterm_name !== '0') {
+      if (!isset($data['incoterm_rate']) || !is_numeric($data['incoterm_rate'])) {
+        throw new \InvalidArgumentException('Incoterm rate error: incoterm_rate must be numeric.');
+      }
+      $incoterm = Xss::filter($incoterm_name) . '|' . $data['incoterm_rate'];
+    }
+    else {
+      $incoterm = '0|0';
+    }
+
+    // Tax: name|rate.
+    $tax_name = trim((string) ($data['tax'] ?? ''));
+    if ($tax_name !== '') {
+      if (!isset($data['tax_rate']) || !is_numeric($data['tax_rate'])) {
+        throw new \InvalidArgumentException('Tax value error: tax_rate must be numeric.');
+      }
+      $tax = Xss::filter($tax_name) . '|' . $data['tax_rate'];
+    }
+    else {
+      $tax = '';
+    }
+
+    // Project reference.
+    $pcode = '';
+    $pcode_input = trim((string) ($data['pcode'] ?? ''));
+    if ($pcode_input !== '' && $pcode_input !== 'n/a') {
+      if ($this->moduleHandler->moduleExists('ek_projects')) {
+        $p = explode(' ', $pcode_input);
+        $pid = \Drupal::service('project.service')->getId($p[1] ?? $p[0]);
+        if (!$pid) {
+          throw new \InvalidArgumentException("Unknown project code: {$data['pcode']}");
+        }
+        $pcode = trim($p[1] ?? $p[0]);
+      }
+      else {
+        $pcode = $pcode_input;
+      }
+    }
+
+    $short = $this->extdb->select('ek_company', 'c')
+      ->fields('c', ['short'])
+      ->condition('id', $head)
+      ->execute()
+      ->fetchField();
+
+    $serial = $this->generateQuotationSerial((string) $short, (string) $sup, $date_input);
+
+    $fields = [
+      'serial' => $serial,
+      'head' => $head,
+      'allocation' => $allocation,
+      'status' => 0,
+      'amount' => 0,
+      'currency' => $currency,
+      'date' => $date_input,
+      'title' => Xss::filter($data['title'] ?? ''),
+      'pcode' => $pcode,
+      'comment' => Xss::filter($data['comment'] ?? ''),
+      'client' => $client,
+      'incoterm' => $incoterm,
+      'tax' => $tax,
+      'bank' => '',
+      'principal' => '',
+      'type' => $data['type'] ?? '',
+    ];
+
+    $id = $this->extdb->insert('ek_sales_quotation')
+      ->fields($fields)
+      ->execute();
+
+    Cache::invalidateTags(['project_page_view']);
+
+    return [
+      'success' => TRUE,
+      'message' => 'The quotation is recorded.',
+      'id' => (int) $id,
+      'serial' => $serial,
+    ];
+  }
+
+  /**
+   * Generate a new quotation serial, same logic as the Quotation form.
+   *
+   * @param string $short
+   *   The company short name.
+   * @param string $sup
+   *   The client short name.
+   * @param string $date
+   *   The document date Y-m-d.
+   *
+   * @return string
+   *   The new serial.
+   */
+  private function generateQuotationSerial(string $short, string $sup, string $date): string {
+    $settings = new SalesSettings();
+    $format = $settings->get('serialFormat');
+    if (!is_array($format)) {
+      $format = [];
+    }
+    if (empty($format['code'])) {
+      $format['code'] = [1, 2, 3, 4, 5];
+    }
+    if (empty($format['increment']) || $format['increment'] < 1) {
+      $format['increment'] = 1;
+    }
+
+    $type = 'QU';
+    $date_code = substr($date, 2, 5);
+
+    $count = $this->extdb->select('ek_sales_quotation', 'q')
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+    $quid = (int) $count + 1 + (int) $format['increment'];
+
+    // Prevent serial duplication after documents have been deleted.
+    while ($this->serialSuffixExists($quid)) {
+      $quid++;
+    }
+
+    $serial = '';
+    foreach ($format['code'] as $v) {
+      switch ($v) {
+        case 1:
+          $serial .= ucwords(str_replace('-', '', $short)) . '-';
+          break;
+
+        case 2:
+          $serial .= $type . '-';
+          break;
+
+        case 3:
+          $serial .= $date_code . '-';
+          break;
+
+        case 4:
+          $serial .= ucwords(str_replace('-', '', $sup)) . '-';
+          break;
+
+        case 5:
+          $serial .= $quid;
+          break;
+      }
+    }
+
+    return $serial;
+  }
+
+  /**
+   * Check if a quotation serial ends with -{quid}.
+   */
+  private function serialSuffixExists(int $quid): bool {
+    $found = $this->extdb->select('ek_sales_quotation', 'q')
+      ->fields('q', ['id'])
+      ->condition('serial', '%' . $this->extdb->escapeLike('-' . $quid), 'LIKE')
+      ->range(0, 1)
+      ->execute()
+      ->fetchField();
+    return $found !== FALSE;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function addQuotationItems(array $data) {
+
+    $serial = trim((string) ($data['serial'] ?? ''));
+    if ($serial === '') {
+      throw new \InvalidArgumentException('Missing serial.');
+    }
+    if (empty($data['items']) || !is_array($data['items'])) {
+      throw new \InvalidArgumentException('Missing items: a non-empty items array is required.');
+    }
+
+    $header = $this->extdb->select('ek_sales_quotation', 'q')
+      ->fields('q', ['id', 'status', 'pcode'])
+      ->condition('serial', $serial)
+      ->execute()
+      ->fetchObject();
+    if (!$header) {
+      throw new \RuntimeException("Quotation not found with serial={$serial}.");
+    }
+    if ($header->status == 2) {
+      throw new \InvalidArgumentException('The quotation is locked and cannot be edited.');
+    }
+
+    $existing = $this->extdb->select('ek_sales_quotation_details', 'd')
+      ->condition('serial', $serial)
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+    $replace = !empty($data['replace']) && filter_var($data['replace'], FILTER_VALIDATE_BOOLEAN);
+
+    if ($existing > 0 && !$replace) {
+      throw new \InvalidArgumentException('Items already exist for this serial. Use "replace": true to replace them.');
+    }
+
+    // Current revision, kept when replacing (as the form).
+    $revision = $this->extdb->select('ek_sales_quotation_details', 'd')
+      ->fields('d', ['revision'])
+      ->condition('serial', $serial)
+      ->orderBy('revision', 'DESC')
+      ->range(0, 1)
+      ->execute()
+      ->fetchField();
+    $revision = ($revision === FALSE || $revision === NULL || $revision === '') ? 0 : $revision;
+
+    // Validate and build all lines before any write.
+    $values = [];
+    $sum = 0;
+    $z = 0;
+    foreach (array_values($data['items']) as $index => $row) {
+      $z++;
+      $n = $index + 1;
+      if (!is_array($row)) {
+        throw new \InvalidArgumentException("Item {$n} is invalid.");
+      }
+
+      $description = trim((string) ($row['description'] ?? ''));
+      $code = trim((string) ($row['itemid'] ?? ''));
+      if ($description === '' && $code === '') {
+        throw new \InvalidArgumentException("Item {$n} is empty.");
+      }
+      if (!isset($row['quantity']) || !is_numeric($row['quantity'])) {
+        throw new \InvalidArgumentException("There is no quantity for item {$n}.");
+      }
+      if (!isset($row['value']) || !is_numeric($row['value'])) {
+        throw new \InvalidArgumentException("There is no value for item {$n}.");
+      }
+
+      $itemId = '';
+      $itemDetails = Xss::filter($description);
+
+      if ($this->moduleHandler->moduleExists('ek_products')) {
+        // If the item is in the DB, record its code only, else record input.
+        if ($code !== '' && ItemData::item_description_bycode($code, 1)) {
+          $itemId = $code;
+          $itemDetails = '';
+        }
+        elseif ($description !== '') {
+          $parts = explode(' ', $description);
+          if (isset($parts[1])) {
+            $itemCode = trim($parts[1]);
+            if (ItemData::item_description_bycode($itemCode, 1)) {
+              $itemId = $itemCode;
+              $itemDetails = '';
+            }
+          }
+        }
+      }
+      if ($itemId === '' && $itemDetails === '') {
+        throw new \InvalidArgumentException("Item {$n}: unknown item code or empty description.");
+      }
+
+      $line = round($row['quantity'] * $row['value'], 2);
+      $sum += $line;
+
+      $values[] = [
+        'serial' => $serial,
+        'itemid' => $itemId,
+        'itemdetails' => $itemDetails,
+        'unit' => $row['quantity'],
+        'value' => $row['value'],
+        'weight' => isset($row['weight']) && is_numeric($row['weight']) ? (int) $row['weight'] : $z,
+        'total' => $line,
+        'opt' => !empty($row['tax']) ? 1 : 0,
+        'revision' => $revision,
+        'column_2' => Xss::filter($row['column_2'] ?? ''),
+        'column_3' => Xss::filter($row['column_3'] ?? ''),
+      ];
+    }
+
+    $transaction = $this->extdb->startTransaction();
+    try {
+      if ($existing > 0 && $replace) {
+        $this->extdb->delete('ek_sales_quotation_details')
+          ->condition('serial', $serial)
+          ->execute();
+      }
+
+      $insert = $this->extdb->insert('ek_sales_quotation_details')
+        ->fields(['serial', 'itemid', 'itemdetails', 'unit', 'value', 'weight', 'total', 'opt', 'revision', 'column_2', 'column_3']);
+      foreach ($values as $record) {
+        $insert->values($record);
+      }
+      $insert->execute();
+
+      $this->extdb->update('ek_sales_quotation')
+        ->fields(['amount' => $sum])
+        ->condition('serial', $serial)
+        ->execute();
+    }
+    catch (\Exception $e) {
+      $transaction->rollBack();
+      $this->logger->error('Error recording quotation items: @message', [
+        '@message' => $e->getMessage(),
+      ]);
+      throw $e;
+    }
+    unset($transaction);
+
+    Cache::invalidateTags(['project_page_view']);
+
+    // Notify project followers if linked to a project.
+    if ($this->moduleHandler->moduleExists('ek_projects') && $header->pcode && $header->pcode != 'n/a') {
+      $pid = $this->extdb->select('ek_project', 'p')
+        ->fields('p', ['id'])
+        ->condition('pcode', $header->pcode)
+        ->execute()
+        ->fetchField();
+      if ($pid) {
+        $param = serialize([
+          'id' => $pid,
+          'field' => 'quotation_edit',
+          'input' => ['items', 'amount'],
+          'value' => $serial,
+          'pcode' => $header->pcode,
+        ]);
+        \Drupal::service('project.service')->notify_user($param);
+      }
+    }
+
+    return [
+      'success' => TRUE,
+      'message' => 'The quotation items are recorded.',
+      'serial' => $serial,
+      'items_count' => count($values),
+      'amount' => $sum,
+      'revision' => $revision,
     ];
   }
 

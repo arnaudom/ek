@@ -71,6 +71,65 @@ interface SalesServiceInterface {
   public function editDocument(array $data);
 
 /**
+ * Create a quotation header in ek_sales_quotation and generate its serial.
+ *
+ * Follows the logic of the Quotation form (step 1: main document data).
+ *
+ * @param array $data
+ *   The data array containing:
+ *   - head: (int, required) company header ID, limited to the companies
+ *     accessible by the current user
+ *   - allocation: (int, optional) allocated company ID, defaults to head
+ *   - client: (int, required) client ID from address book
+ *   - date: (string, required) date in Y-m-d format
+ *   - currency: (string, required) currency code
+ *   - title: (string, optional)
+ *   - comment: (string, optional)
+ *   - pcode: (string, optional) project code reference
+ *   - incoterm: (string, optional) incoterm name, '0' when not applicable
+ *   - incoterm_rate: (float, optional) incoterm rate in %
+ *   - tax: (string, optional) tax name, i.e. VAT
+ *   - tax_rate: (float, optional) tax rate in %
+ *
+ * @return array
+ *   Result array with keys: success, message, id, serial.
+ *
+ * @throws \InvalidArgumentException
+ *   When the payload is invalid.
+ */
+  public function createQuotation(array $data);
+
+/**
+ * Record items of a quotation in ek_sales_quotation_details.
+ *
+ * Follows the logic of the Quotation form (step 2: item lines).
+ *
+ * @param array $data
+ *   The data array containing:
+ *   - serial: (string, required) serial returned by createQuotation()
+ *   - replace: (bool, optional) when TRUE, existing items of the serial are
+ *     deleted and re-inserted at the same revision
+ *   - items: (array, required) list of lines with:
+ *     - description: (string) item description, or "id code" as in the form
+ *     - itemid: (string, optional) item code in ek_products
+ *     - quantity: (numeric, required)
+ *     - value: (numeric, required) unit price
+ *     - tax: (int, optional) 1 when the line is taxable
+ *     - weight: (int, optional) row order
+ *     - column_2, column_3: (string, optional)
+ *
+ * @return array
+ *   Result array with keys: success, message, serial, items_count, amount,
+ *   revision.
+ *
+ * @throws \InvalidArgumentException
+ *   When the payload is invalid.
+ * @throws \RuntimeException
+ *   When the quotation is not found.
+ */
+  public function addQuotationItems(array $data);
+
+/**
   * Upload a sales document by abid.
   *
   * @param string $abid
