@@ -2,361 +2,362 @@
 
 namespace Drupal\ek_documents;
 
-use Symfony\Component\HttpFoundation\JsonResponse;
+use Drupal\Core\Cache\Cache;
+use Drupal\user\Entity\User;
 use Drupal\Core\Database\Database;
 
 /*
  */
 
 /**
- * Interface for documents lists and data
- *
- *
+ * Interface for documents lists and data.
  */
 class DocumentsData {
 
-    protected $database;
-    protected $appdata;
+  protected $database;
+  protected $appdata;
 
-    public function __construct(Database $database) {
-        $this->appdata = $database->getConnection('external_db', 'external_db');
-    }
+  public function __construct(Database $database) {
+    $this->appdata = $database->getConnection('external_db', 'external_db');
+  }
 
-    /**
-     * return an array own documents
-     *
-     * @param filter = 'any' 'key' or 'date'
-     * @param from, to, name: to be use for search by date or name implementation (TO DO0
-     *
-     */
-    public static function my_documents($filter = null, $from = null, $to = null, $name = null, $order = 'filename') {
-        $uid = \Drupal::currentUser()->id();
-        $my = array();
+  /**
+   * Return an array own documents.
+   *
+   * @param filter = 'any' 'key' or 'date'
+   * @param from, to, name: to be use for search by date or name implementation (TO DO0
+   */
+  public static function my_documents($filter = NULL, $from = NULL, $to = NULL, $name = NULL, $order = 'filename') {
+    $uid = \Drupal::currentUser()->id();
+    $my = [];
 
-        $query = Database::getConnection('external_db', 'external_db')
-                ->select('ek_documents', 'd');
-        $query->fields('d', ['folder']);
-        $query->distinct();
-        $query->condition('uid', $uid);
-        $query->orderBy('folder');
-        $folders = $query->execute();
-        while ($f = $folders->fetchObject()) {
-            $folderarrays = array();
-            $query = Database::getConnection('external_db', 'external_db')
-                    ->select('ek_documents', 'd');
-            $query->fields('d');
-            $query->condition('uid', $uid, '=');
-            $query->condition('folder', $f->folder);
-            $query->orderBy($order);
+    $query = Database::getConnection('external_db', 'external_db')
+      ->select('ek_documents', 'd');
+    $query->fields('d', ['folder']);
+    $query->distinct();
+    $query->condition('uid', $uid);
+    $query->orderBy('folder');
+    $folders = $query->execute();
+    while ($f = $folders->fetchObject()) {
+      $folderarrays = [];
+      $query = Database::getConnection('external_db', 'external_db')
+        ->select('ek_documents', 'd');
+      $query->fields('d');
+      $query->condition('uid', $uid, '=');
+      $query->condition('folder', $f->folder);
+      $query->orderBy($order);
 
-            switch ($filter) {
+      switch ($filter) {
 
-                case 'any':
-                    break;
+        case 'any':
+          break;
 
-                case 'key':
-                    $query->condition('filename', '%' . $name . '%', 'LIKE');
-                    break;
+        case 'key':
+          $query->condition('filename', '%' . $name . '%', 'LIKE');
+          break;
 
-                case 'date':
-                    $d1 = strtotime($from);
-                    $d2 = strtotime($to);
-                    $query->condition('date', $d1, '>=');
-                    $query->condition('date', $d2, '<=');
-                    break;
-            }
+        case 'date':
+          $d1 = strtotime($from);
+          $d2 = strtotime($to);
+          $query->condition('date', $d1, '>=');
+          $query->condition('date', $d2, '<=');
+          break;
+      }
 
-            $list = $query->execute();
+      $list = $query->execute();
 
-            while ($l = $list->fetchObject()) {
-                $extension = explode(".", $l->filename);
-                $doc_name = $extension[0];
-                $doc_short_name = substr($extension[0], 0, 12) . "...";
-                $extension = strtolower(array_pop($extension));
+      while ($l = $list->fetchObject()) {
+        $extension = explode(".", $l->filename);
+        $doc_name = $extension[0];
+        $doc_short_name = substr($extension[0], 0, 12) . "...";
+        $extension = strtolower(array_pop($extension));
 
-                $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/' . $extension . ".png";
-                $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/' . $extension . ".png";
+        $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/' . $extension . ".png";
+        $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/' . $extension . ".png";
 
-                if (!file_exists($icon_path)) {
-                    $extension = 'no';
-                }
-                if (!file_exists($icon_path_small)) {
-                    $extension = 'no';
-                }
-                $size = 0;
-                if (is_numeric($l->size)) {
-                    $size = round($l->size / 1000, 2);
-                }
-                $thisarray = array('id' => $l->id,
-                    'fid' => $l->fid, //reserved for option usage of file_managed table
-                    'uid' => $l->uid,
-                    'filename' => $l->filename,
-                    'doc_name' => $doc_name,
-                    'doc_name_short' => $doc_short_name,
-                    'extension' => $extension,
-                    'uri' => $l->uri,
-                    'url' => \Drupal::service('file_url_generator')->generateAbsoluteString($l->uri),
-                    'type' => $l->type,
-                    'comment' => $l->comment,
-                    'timestamp' => $l->date,
-                    'date' => date("Y-m-d", $l->date),
-                    'date_full' => date('D, j M. Y', $l->date),
-                    'size' => $size,
-                    'share' => $l->share,
-                    'share_uid' => $l->share_uid,
-                    'share_gid' => $l->share_gid,
-                    'expire' => $l->expire,
-                    'content' => 'myDocs'
-                );
-                array_push($folderarrays, $thisarray);
-            }
+        if (!file_exists($icon_path)) {
+          $extension = 'no';
+        }
+        if (!file_exists($icon_path_small)) {
+          $extension = 'no';
+        }
+        $size = 0;
+        if (is_numeric($l->size)) {
+          $size = round($l->size / 1000, 2);
+        }
+        $thisarray = [
+          'id' => $l->id,
+        // Reserved for option usage of file_managed table.
+          'fid' => $l->fid,
+          'uid' => $l->uid,
+          'filename' => $l->filename,
+          'doc_name' => $doc_name,
+          'doc_name_short' => $doc_short_name,
+          'extension' => $extension,
+          'uri' => $l->uri,
+          'url' => \Drupal::service('file_url_generator')->generateAbsoluteString($l->uri),
+          'type' => $l->type,
+          'comment' => $l->comment,
+          'timestamp' => $l->date,
+          'date' => date("Y-m-d", $l->date),
+          'date_full' => date('D, j M. Y', $l->date),
+          'size' => $size,
+          'share' => $l->share,
+          'share_uid' => $l->share_uid,
+          'share_gid' => $l->share_gid,
+          'expire' => $l->expire,
+          'content' => 'myDocs',
+        ];
+        array_push($folderarrays, $thisarray);
+      }
 
-            array_push($my, array($f->folder => $folderarrays));
-        } //loop folders
+      array_push($my, [$f->folder => $folderarrays]);
+    } //loop folders
 
-        return $my;
-    }
+    return $my;
+  }
 
-    /**
-     * return an array of shared documents
-     *
-     * @param filter = 'any' 'key' or 'date'
-     * @param from, to, name: to be use for search by date or name implementation (TO DO0
-     */
-    public static function shared_documents($filter = null, $from = null, $to = null, $name = null, $order = 'filename') {
-        $uid = \Drupal::currentUser()->id();
-        $userData = \Drupal::service('user.data');
-        $share = array();
-        $query = Database::getConnection('external_db', 'external_db')
-                ->select('ek_documents', 'd');
-        $query->fields('d', ['uid']);
-        $query->distinct();
-        $query->condition('uid', 0, '<>');
-        $query->condition('share', 0, '>');
-        $query->orderBy('uid');
-        $folders = $query->execute();
+  /**
+   * Return an array of shared documents.
+   *
+   * @param filter = 'any' 'key' or 'date'
+   * @param from, to, name: to be use for search by date or name implementation (TO DO0
+   */
+  public static function shared_documents($filter = NULL, $from = NULL, $to = NULL, $name = NULL, $order = 'filename') {
+    $uid = \Drupal::currentUser()->id();
+    $userData = \Drupal::service('user.data');
+    $share = [];
+    $query = Database::getConnection('external_db', 'external_db')
+      ->select('ek_documents', 'd');
+    $query->fields('d', ['uid']);
+    $query->distinct();
+    $query->condition('uid', 0, '<>');
+    $query->condition('share', 0, '>');
+    $query->orderBy('uid');
+    $folders = $query->execute();
 
-        while ($f = $folders->fetchObject()) {
-            $account = \Drupal\user\Entity\User::load($f->uid);
-            $folder_name = "";
-            if ($account) {
-                $folder_name = $account->getAccountName();
-            }
-            $folderarrays = array();
-            $query = Database::getConnection('external_db', 'external_db')
-                    ->select('ek_documents', 'd');
-            $query->fields('d');
-            $query->condition('share', 0, '>');
-            $query->orderBy($order);
-            switch ($filter) {
+    while ($f = $folders->fetchObject()) {
+      $account = User::load($f->uid);
+      $folder_name = "";
+      if ($account) {
+        $folder_name = $account->getAccountName();
+      }
+      $folderarrays = [];
+      $query = Database::getConnection('external_db', 'external_db')
+        ->select('ek_documents', 'd');
+      $query->fields('d');
+      $query->condition('share', 0, '>');
+      $query->orderBy($order);
+      switch ($filter) {
 
-                case 'any':
-                    $query->condition('uid', $f->uid);
-                    $query->condition('share_uid', '%,' . $uid . ',%', 'LIKE');
-                    break;
+        case 'any':
+          $query->condition('uid', $f->uid);
+          $query->condition('share_uid', '%,' . $uid . ',%', 'LIKE');
+          break;
 
-                case 'key':
-                    $query->condition('uid', $uid);
-                    $query->condition('filename', '%' . $name . '%', 'LIKE');
-                    $query->condition('share_uid', '%,' . $uid . ',%', 'LIKE');
-                    break;
+        case 'key':
+          $query->condition('uid', $uid);
+          $query->condition('filename', '%' . $name . '%', 'LIKE');
+          $query->condition('share_uid', '%,' . $uid . ',%', 'LIKE');
+          break;
 
-                case 'date':
-                    $d1 = strtotime($from);
-                    $d2 = strtotime($to);
-                    $query->condition('uid', $uid);
-                    $query->condition('date', $d1, '>=');
-                    $query->condition('date', $d2, '<=');
-                    $query->condition('share_uid', '%,' . $uid . ',%', 'LIKE');
-                    break;
-            }
+        case 'date':
+          $d1 = strtotime($from);
+          $d2 = strtotime($to);
+          $query->condition('uid', $uid);
+          $query->condition('date', $d1, '>=');
+          $query->condition('date', $d2, '<=');
+          $query->condition('share_uid', '%,' . $uid . ',%', 'LIKE');
+          break;
+      }
 
-            $list = $query->execute();
+      $list = $query->execute();
 
-            while ($l = $list->fetchObject()) {
+      while ($l = $list->fetchObject()) {
 
-                $extension = explode(".", $l->filename);
-                $doc_name = $extension[0];
-                $doc_short_name = substr($extension[0], 0, 12) . "...";
-                $extension = strtolower(array_pop($extension));
-                $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/' . $extension . ".png";
-                $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/' . $extension . ".png";
-                $new = 0;
-                if (!file_exists($icon_path)) {
-                    $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/no.png';
-                }
-                if (!file_exists($icon_path_small)) {
-                    $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/no.png';
-                }
-                $size = 0;
-                if (is_numeric($l->size)) {
-                    $size = round($l->size / 1000, 2);
-                }
-                if ($userData->get('ek_documents', $uid, $l->id)) {
-                    $new = 1;
-                }
-                $thisarray = array('id' => $l->id,
-                    'fid' => $l->fid, //reserved for option usage of file_managed table
-                    'uid' => $l->uid,
-                    'filename' => $l->filename,
-                    'doc_name' => $doc_name,
-                    'doc_name_short' => $doc_short_name,
-                    'extension' => $extension,
-                    'icon_path' => $icon_path,
-                    'icon_path_small' => $icon_path_small,
-                    'uri' => $l->uri,
-                    'url' => \Drupal::service('file_url_generator')->generateAbsoluteString($l->uri),
-                    'type' => $l->type,
-                    'comment' => $l->comment,
-                    'timestamp' => $l->date,
-                    'date' => date("Y-m-d", $l->date),
-                    'date_full' => date('D, j M. Y', $l->date),
-                    'size' => $size,
-                    'share' => $l->share,
-                    'share_uid' => $l->share_uid,
-                    'share_gid' => $l->share_gid,
-                    'expire' => $l->expire,
-                    'content' => 'sharedDocs',
-                    'new' => $new,
-                );
-                array_push($folderarrays, $thisarray);
-            }
+        $extension = explode(".", $l->filename);
+        $doc_name = $extension[0];
+        $doc_short_name = substr($extension[0], 0, 12) . "...";
+        $extension = strtolower(array_pop($extension));
+        $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/' . $extension . ".png";
+        $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/' . $extension . ".png";
+        $new = 0;
+        if (!file_exists($icon_path)) {
+          $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/no.png';
+        }
+        if (!file_exists($icon_path_small)) {
+          $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/no.png';
+        }
+        $size = 0;
+        if (is_numeric($l->size)) {
+          $size = round($l->size / 1000, 2);
+        }
+        if ($userData->get('ek_documents', $uid, $l->id)) {
+          $new = 1;
+        }
+        $thisarray = [
+          'id' => $l->id,
+        // Reserved for option usage of file_managed table.
+          'fid' => $l->fid,
+          'uid' => $l->uid,
+          'filename' => $l->filename,
+          'doc_name' => $doc_name,
+          'doc_name_short' => $doc_short_name,
+          'extension' => $extension,
+          'icon_path' => $icon_path,
+          'icon_path_small' => $icon_path_small,
+          'uri' => $l->uri,
+          'url' => \Drupal::service('file_url_generator')->generateAbsoluteString($l->uri),
+          'type' => $l->type,
+          'comment' => $l->comment,
+          'timestamp' => $l->date,
+          'date' => date("Y-m-d", $l->date),
+          'date_full' => date('D, j M. Y', $l->date),
+          'size' => $size,
+          'share' => $l->share,
+          'share_uid' => $l->share_uid,
+          'share_gid' => $l->share_gid,
+          'expire' => $l->expire,
+          'content' => 'sharedDocs',
+          'new' => $new,
+        ];
+        array_push($folderarrays, $thisarray);
+      }
 
-            // clear new document cache alerts
-            \Drupal\Core\Cache\Cache::invalidateTags(['new_documents_shared']);
+      // Clear new document cache alerts.
+      Cache::invalidateTags(['new_documents_shared']);
 
-            if (!empty($folderarrays)) {
-                array_push($share, array($folder_name => $folderarrays));
-            }
-        } //loop folders
+      if (!empty($folderarrays)) {
+        array_push($share, [$folder_name => $folderarrays]);
+      }
+    } //loop folders
 
-        return $share;
-    }
+    return $share;
+  }
 
-//shared
+  // Shared.
 
-    /**
-     * return an array of common documents
-     *
-     * @param filter = 'any' 'key' or 'date'
-     * @param from, to, name: to be use for search by date or name implementation (TO DO)
-     */
-    public static function common_documents($filter = null, $from = null, $to = null, $name = null, $order = 'filename') {
-        $uid = 0;
-        $common = array();
-        $manage = 0;
-        $query = Database::getConnection('external_db', 'external_db')
-                ->select('ek_documents', 'd');
-        $query->fields('d', ['folder']);
-        $query->distinct();
-        $query->condition('uid', $uid, '=');
-        $query->orderBy('folder');
-        $folders = $query->execute();
+  /**
+   * Return an array of common documents.
+   *
+   * @param filter = 'any' 'key' or 'date'
+   * @param from, to, name: to be use for search by date or name implementation (TO DO)
+   */
+  public static function common_documents($filter = NULL, $from = NULL, $to = NULL, $name = NULL, $order = 'filename') {
+    $uid = 0;
+    $common = [];
+    $manage = 0;
+    $query = Database::getConnection('external_db', 'external_db')
+      ->select('ek_documents', 'd');
+    $query->fields('d', ['folder']);
+    $query->distinct();
+    $query->condition('uid', $uid, '=');
+    $query->orderBy('folder');
+    $folders = $query->execute();
 
-        while ($f = $folders->fetchObject()) {
-            $folderarrays = array();
-            $query = Database::getConnection('external_db', 'external_db')
-                    ->select('ek_documents', 'd');
-            $query->fields('d');
-            $query->condition('uid', $uid);
-            $query->condition('folder', $f->folder);
-            $query->orderBy($order);
+    while ($f = $folders->fetchObject()) {
+      $folderarrays = [];
+      $query = Database::getConnection('external_db', 'external_db')
+        ->select('ek_documents', 'd');
+      $query->fields('d');
+      $query->condition('uid', $uid);
+      $query->condition('folder', $f->folder);
+      $query->orderBy($order);
 
-            switch ($filter) {
+      switch ($filter) {
 
-                case 'any':
-                    break;
+        case 'any':
+          break;
 
-                case 'key':
-                    $query->condition('filename', '%' . $name . '%', 'LIKE');
-                    break;
+        case 'key':
+          $query->condition('filename', '%' . $name . '%', 'LIKE');
+          break;
 
-                case 'date':
-                    $d1 = strtotime($from);
-                    $d2 = strtotime($to);
+        case 'date':
+          $d1 = strtotime($from);
+          $d2 = strtotime($to);
 
-                    $query->condition('date', $d1, '>=');
-                    $query->condition('date', $d2, '<=');
-                    break;
-            }
+          $query->condition('date', $d1, '>=');
+          $query->condition('date', $d2, '<=');
+          break;
+      }
 
-            $list = $query->execute();
-            if (\Drupal::currentUser()->hasPermission('manage_common_documents')) {
-                $manage = 1;
-            }
+      $list = $query->execute();
+      if (\Drupal::currentUser()->hasPermission('manage_common_documents')) {
+        $manage = 1;
+      }
 
-            while ($l = $list->fetchObject()) {
-                $extension = explode(".", $l->filename);
-                $doc_name = $extension[0];
-                $doc_short_name = substr($extension[0], 0, 12) . "...";
-                $extension = strtolower(array_pop($extension));
-                $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/' . $extension . ".png";
-                $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/' . $extension . ".png";
+      while ($l = $list->fetchObject()) {
+        $extension = explode(".", $l->filename);
+        $doc_name = $extension[0];
+        $doc_short_name = substr($extension[0], 0, 12) . "...";
+        $extension = strtolower(array_pop($extension));
+        $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/' . $extension . ".png";
+        $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/' . $extension . ".png";
 
-                if (!file_exists($icon_path)) {
-                    $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/no.png';
-                }
-                if (!file_exists($icon_path_small)) {
-                    $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/no.png';
-                }
-
-                $size = 0;
-                if (is_numeric($l->size)) {
-                    $size = round($l->size / 1000, 2);
-                }
-                $thisarray = array('id' => $l->id,
-                    'fid' => $l->fid, //reserved for option usage of file_managed table
-                    'uid' => $l->uid,
-                    'filename' => $l->filename,
-                    'doc_name' => $doc_name,
-                    'doc_name_short' => $doc_short_name,
-                    'extension' => $extension,
-                    'icon_path' => $icon_path,
-                    'icon_path_small' => $icon_path_small,
-                    'uri' => $l->uri,
-                    'url' => \Drupal::service('file_url_generator')->generateAbsoluteString($l->uri),
-                    'type' => $l->type,
-                    'comment' => $l->comment,
-                    'timestamp' => $l->date,
-                    'date' => date("Y-m-d", $l->date),
-                    'date_full' => date('D, j M. Y', $l->date),
-                    'size' => $size,
-                    'share' => $l->share,
-                    'share_uid' => $l->share_uid,
-                    'share_gid' => $l->share_gid,
-                    'expire' => $l->expire,
-                    'content' => 'commonDocs',
-                    'manage' => $manage
-                );
-                array_push($folderarrays, $thisarray);
-            }
-
-            array_push($common, array($f->folder => $folderarrays));
-        } //loop folders
-
-
-
-        return $common;
-    }
-
-//shared
-
-    /**
-     * return true if document is owned by current user
-     *
-     *
-     */
-    public static function validate_owner($id) {
-        $query = 'SELECT uid from {ek_documents} WHERE id=:id';
-        $uid = Database::getConnection('external_db', 'external_db')->query($query, array(':id' => $id))->fetchField();
-        $del = false;
-        if ($uid == \Drupal::currentUser()->id()) {
-            $del = true;
-        } elseif ($uid == '0' && \Drupal::currentUser()->hasPermission('manage_common_documents')) {
-            $del = true;
+        if (!file_exists($icon_path)) {
+          $icon_path = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/no.png';
+        }
+        if (!file_exists($icon_path_small)) {
+          $icon_path_small = \Drupal::service('extension.path.resolver')->getPath('module', 'ek_admin') . '/art/ico/no.png';
         }
 
-        return $del;
+        $size = 0;
+        if (is_numeric($l->size)) {
+          $size = round($l->size / 1000, 2);
+        }
+        $thisarray = [
+          'id' => $l->id,
+        // Reserved for option usage of file_managed table.
+          'fid' => $l->fid,
+          'uid' => $l->uid,
+          'filename' => $l->filename,
+          'doc_name' => $doc_name,
+          'doc_name_short' => $doc_short_name,
+          'extension' => $extension,
+          'icon_path' => $icon_path,
+          'icon_path_small' => $icon_path_small,
+          'uri' => $l->uri,
+          'url' => \Drupal::service('file_url_generator')->generateAbsoluteString($l->uri),
+          'type' => $l->type,
+          'comment' => $l->comment,
+          'timestamp' => $l->date,
+          'date' => date("Y-m-d", $l->date),
+          'date_full' => date('D, j M. Y', $l->date),
+          'size' => $size,
+          'share' => $l->share,
+          'share_uid' => $l->share_uid,
+          'share_gid' => $l->share_gid,
+          'expire' => $l->expire,
+          'content' => 'commonDocs',
+          'manage' => $manage,
+        ];
+        array_push($folderarrays, $thisarray);
+      }
+
+      array_push($common, [$f->folder => $folderarrays]);
+    } //loop folders
+
+    return $common;
+  }
+
+  // Shared.
+
+  /**
+   * Return true if document is owned by current user.
+   */
+  public static function validate_owner($id) {
+    $query = 'SELECT uid from {ek_documents} WHERE id=:id';
+    $uid = Database::getConnection('external_db', 'external_db')->query($query, [':id' => $id])->fetchField();
+    $del = FALSE;
+    if ($uid == \Drupal::currentUser()->id()) {
+      $del = TRUE;
     }
+    elseif ($uid == '0' && \Drupal::currentUser()->hasPermission('manage_common_documents')) {
+      $del = TRUE;
+    }
+
+    return $del;
+  }
 
 }
