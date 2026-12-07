@@ -211,233 +211,103 @@ class JournalEntry extends FormBase {
 
       $form['itemTable'] = [
         '#tree' => TRUE,
-        '#theme' => 'table',
+        '#type' => 'table',
         '#header' => $header,
-        '#rows' => [],
         '#attributes' => ['id' => 'itemTable'],
         '#empty' => '',
       ];
 
-      // Build 1st row.
-      $form["d-account"] = [
-        '#type' => 'select',
-        '#id' => 'd-account1',
-        '#size' => 1,
-        '#options' => $accountOptions,
-        '#default_value' => $form_state->getValue('itemTable')[1]['d-account'] ?? NULL,
-        '#attributes' => ['style' => ['width:150px;white-space:nowrap']],
-      ];
+      $rows = $form_state->getValue('itemTable') ?? [];
+      $max = (int) $form_state->get('num_items');
 
-      $form['debit'] = [
-        '#type' => 'textfield',
-        '#id' => 'debit1',
-        '#size' => 12,
-        '#maxlength' => 255,
-        '#description' => '',
-        '#default_value' => $form_state->getValue('itemTable')[1]['debit'] ?? NULL,
-        '#attributes' => ['placeholder' => $this->t('value'), 'class' => ['amount'], 'ondblclick' => "this.value=''", 'onKeyPress' => "return(number_format(this,',','.', event))"],
-      ];
-
-      $form['credit'] = [
-        '#type' => 'textfield',
-        '#id' => 'credit1',
-        '#size' => 12,
-        '#maxlength' => 255,
-        '#description' => '',
-        '#default_value' => $form_state->getValue('itemTable')[1]['credit'] ?? NULL,
-        '#attributes' => ['placeholder' => $this->t('value'), 'class' => ['amount'], 'ondblclick' => "this.value=''", 'onKeyPress' => "return(number_format(this,',','.', event))"],
-      ];
-
-      $form["c-account"] = [
-        '#type' => 'select',
-        '#id' => 'c-account1',
-        '#size' => 1,
-        '#options' => $accountOptions,
-        '#default_value' => $form_state->getValue('itemTable')[1]['c-account'] ?? NULL,
-        '#attributes' => ['style' => ['width:150px;white-space:nowrap']],
-      ];
-
-      $form["comment"] = [
-        '#type' => 'textfield',
-        '#id' => 'comment1',
-        '#size' => 30,
-        '#maxlength' => 255,
-        '#default_value' => $form_state->getValue('itemTable')[1]['comment'] ?? NULL,
-        '#attributes' => ['placeholder' => $this->t('comment')],
-      ];
-
-      $form['itemTable'][1] = [
-        'd-account' => &$form['d-account'],
-        'debit' => &$form['debit'],
-        'credit' => &$form['credit'],
-        'c-account' => &$form['c-account'],
-        'comment' => &$form['comment'],
-      ];
-
-      $form['itemTable']['#rows'][1] = [
-        'data' => [
-                ['data' => &$form['d-account']],
-                ['data' => &$form['debit']],
-                ['data' => &$form['credit']],
-                ['data' => &$form['c-account']],
-                ['data' => &$form['comment']],
-        ],
-        'id' => [1],
-        'class' => '',
-      ];
-
-      unset($form['d-account']);
-      unset($form['debit']);
-      unset($form['credit']);
-      unset($form['c-account']);
-      unset($form['comment']);
-
-      // Added rows.
-      if (isset($n)) {
-        // Reset the new rows items in edit mode.
-        $max = $form_state->get('num_items') + $n;
-        $form_state->set('num_items', $max);
-      }
-      else {
-        // New entry.
-        $max = $form_state->get('num_items');
-        $n = 2;
-      }
-
-      for ($i = $n; $i <= $max; $i++) {
-        $form["d-account"] = [
-          '#type' => 'select',
-          '#id' => "d-account$i",
-          '#size' => 1,
-          '#options' => $accountOptions,
-          '#default_value' => $form_state->getValue(['itemTable', $i, 'd-account']) ?? NULL,
-          '#attributes' => ['style' => ['width:150px;white-space:nowrap']],
+      for ($i = 1; $i <= $max; $i++) {
+        $amount_attributes = [
+          'placeholder' => $this->t('value'),
+          'class' => ['amount'],
+          'onKeyPress' => "return(number_format(this,',','.', event))",
         ];
-
-        $form["debit"] = [
-          '#type' => 'textfield',
-          '#id' => "debit$i",
-          '#size' => 12,
-          '#maxlength' => 255,
-          '#description' => '',
-          '#default_value' => $form_state->getValue(['itemTable', $i, 'debit']) ?? NULL,
-          '#attributes' => ['placeholder' => $this->t('value'), 'class' => ['amount'], 'onKeyPress' => "return(number_format(this,',','.', event))"],
-        ];
-
-        $form["credit"] = [
-          '#type' => 'textfield',
-          '#id' => "credit$i",
-          '#size' => 12,
-          '#maxlength' => 255,
-          '#description' => '',
-          '#default_value' => $form_state->getValue(['itemTable', $i, 'credit']) ?? NULL,
-          '#attributes' => ['placeholder' => $this->t('value'), 'class' => ['amount'], 'onKeyPress' => "return(number_format(this,',','.', event))"],
-        ];
-
-        $form["c-account"] = [
-          '#type' => 'select',
-          '#id' => "c-account$i",
-          '#size' => 1,
-          '#options' => $accountOptions,
-          '#default_value' => $form_state->getValue(['itemTable', $i, 'c-account']) ?? NULL,
-          '#attributes' => ['style' => ['width:150px;white-space:nowrap']],
-        ];
-
-        $form["comment"] = [
-          '#type' => 'textfield',
-          '#id' => "comment$i",
-          '#size' => 30,
-          '#maxlength' => 255,
-          '#default_value' => $form_state->getValue(['itemTable', $i, 'comment']) ?? NULL,
-          '#attributes' => ['placeholder' => $this->t('comment')],
-        ];
+        if ($i == 1) {
+          $amount_attributes['ondblclick'] = "this.value=''";
+        }
 
         $form['itemTable'][$i] = [
-          'd-account' => &$form['d-account'],
-          'debit' => &$form['debit'],
-          'credit' => &$form['credit'],
-          'c-account' => &$form['c-account'],
-          'comment' => &$form['comment'],
-        ];
-
-        $form['itemTable']['#rows'][$i] = [
-          'data' => [
-                  ['data' => &$form['d-account']],
-                  ['data' => &$form['debit']],
-                  ['data' => &$form['credit']],
-                  ['data' => &$form['c-account']],
-                  ['data' => &$form['comment']],
+          '#attributes' => ['id' => $i],
+          'd-account' => [
+            '#type' => 'select',
+            '#id' => "d-account$i",
+            '#size' => 1,
+            '#options' => $accountOptions,
+            '#default_value' => $rows[$i]['d-account'] ?? NULL,
+            '#attributes' => ['style' => ['width:150px;white-space:nowrap']],
           ],
-          'id' => [$i],
-          'class' => '',
+          'debit' => [
+            '#type' => 'textfield',
+            '#id' => "debit$i",
+            '#size' => 12,
+            '#maxlength' => 255,
+            '#description' => '',
+            '#default_value' => $rows[$i]['debit'] ?? NULL,
+            '#attributes' => $amount_attributes,
+          ],
+          'credit' => [
+            '#type' => 'textfield',
+            '#id' => "credit$i",
+            '#size' => 12,
+            '#maxlength' => 255,
+            '#description' => '',
+            '#default_value' => $rows[$i]['credit'] ?? NULL,
+            '#attributes' => $amount_attributes,
+          ],
+          'c-account' => [
+            '#type' => 'select',
+            '#id' => "c-account$i",
+            '#size' => 1,
+            '#options' => $accountOptions,
+            '#default_value' => $rows[$i]['c-account'] ?? NULL,
+            '#attributes' => ['style' => ['width:150px;white-space:nowrap']],
+          ],
+          'comment' => [
+            '#type' => 'textfield',
+            '#id' => "comment$i",
+            '#size' => 30,
+            '#maxlength' => 255,
+            '#default_value' => $rows[$i]['comment'] ?? NULL,
+            '#attributes' => ['placeholder' => $this->t('comment')],
+          ],
         ];
-
-        unset($form['d-account']);
-        unset($form['debit']);
-        unset($form['credit']);
-        unset($form['c-account']);
-        unset($form['comment']);
-
       }
 
       // Footer.
-      $form["footer1"] = [
-        '#type' => 'item',
-      ];
-
-      $form['footer2'] = [
-        '#type' => 'textfield',
-        '#id' => 'totald',
-        '#size' => 12,
-        '#maxlength' => 255,
-        '#description' => '',
-        '#default_value' => ($form_state->get('totalDT')) ? number_format($form_state->get('totalDT'), 2) : 0,
-        '#attributes' => ['placeholder' => $this->t('total'), 'class' => ['amount'], 'readonly' => 'readonly'],
-      ];
-
-      $form['footer3'] = [
-        '#type' => 'textfield',
-        '#id' => 'totalc',
-        '#size' => 12,
-        '#maxlength' => 255,
-        '#description' => '',
-        '#default_value' => ($form_state->get('totalCT')) ? number_format($form_state->get('totalCT'), 2) : 0,
-        '#attributes' => ['placeholder' => $this->t('total'), 'class' => ['amount'], 'readonly' => 'readonly'],
-      ];
-
-      $form["footer4"] = [
-        '#type' => 'item',
-      ];
-
-      $form["footer5"] = [
-        '#type' => 'item',
-      ];
-
       $form['itemTable']['foot'] = [
-        'd-account' => &$form['footer1'],
-        'debit' => &$form['footer2'],
-        'credit' => &$form['footer3'],
-        'c-account' => &$form['footer4'],
-        'comment' => &$form['footer5'],
-      ];
-
-      $form['itemTable']['#rows']['foot'] = [
-        'data' => [
-                ['data' => &$form['footer1']],
-                ['data' => &$form['footer2']],
-                ['data' => &$form['footer3']],
-                ['data' => &$form['footer4']],
-                ['data' => &$form['footer5']],
+        '#attributes' => ['id' => 'foot'],
+        'd-account' => [
+          '#type' => 'item',
         ],
-        'id' => ['foot'],
-        'class' => '',
+        'debit' => [
+          '#type' => 'textfield',
+          '#id' => 'totald',
+          '#size' => 12,
+          '#maxlength' => 255,
+          '#description' => '',
+          '#default_value' => ($form_state->get('totalDT')) ? number_format($form_state->get('totalDT'), 2) : 0,
+          '#attributes' => ['placeholder' => $this->t('total'), 'class' => ['amount'], 'readonly' => 'readonly'],
+        ],
+        'credit' => [
+          '#type' => 'textfield',
+          '#id' => 'totalc',
+          '#size' => 12,
+          '#maxlength' => 255,
+          '#description' => '',
+          '#default_value' => ($form_state->get('totalCT')) ? number_format($form_state->get('totalCT'), 2) : 0,
+          '#attributes' => ['placeholder' => $this->t('total'), 'class' => ['amount'], 'readonly' => 'readonly'],
+        ],
+        'c-account' => [
+          '#type' => 'item',
+        ],
+        'comment' => [
+          '#type' => 'item',
+        ],
       ];
-
-      unset($form['footer1']);
-      unset($form['footer2']);
-      unset($form['footer3']);
-      unset($form['footer4']);
-      unset($form['footer5']);
 
       if (!NULL == $form_state->getValue('confirm_box')) {
         $form['confirm'] = [
