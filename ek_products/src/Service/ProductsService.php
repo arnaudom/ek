@@ -60,6 +60,7 @@ class ProductsService implements ProductsServiceInterface {
       'id' => NULL,
       'itemcode' => NULL,
       'supplier_code' => NULL,
+      'type' => NULL,
       'company_id' => NULL, // maps to coid
       'active' => NULL,
       'include' => [],
@@ -96,6 +97,10 @@ class ProductsService implements ProductsServiceInterface {
 
       if (!empty($options['itemcode'])) {
         $query->condition('i.itemcode', $options['itemcode'], '=');
+      }
+
+      if (!empty($options['type'])) {
+        $query->condition('i.type', $options['type'], '=');
       }
 
       if (!empty($options['supplier_code'])) {
