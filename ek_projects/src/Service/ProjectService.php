@@ -668,7 +668,7 @@ class ProjectService implements ProjectServiceInterface {
     try {
       // Build the query.
       $query = $this->extdb->select('ek_project', 'p')
-        ->fields('p', ['id', 'pcode', 'status', 'pname', 'owner', 'last_modified']);
+        ->fields('p', ['id', 'pcode', 'status', 'pname', 'owner', 'last_modified','client_id', 'cid', 'priority','date', 'main']);
 
       // Priority filter for data with project code.
       if ($options['project_code']) {
@@ -705,16 +705,22 @@ class ProjectService implements ProjectServiceInterface {
 
       // Format results.
       $projects = [];
+      $prio = [0 => 'not set', 1 => 'low', 2 => 'medium', 3 => 'high'];
       foreach ($results as $row) {
         $fill = self::data_fill($row->id);
         $stamp = explode("|", $row->last_modified)[0];
         $projects[] = [
           'id' => (int) $row->id,
           'project_code' => $row->pcode,
+          'date created' => $row->date,
           'status' => $row->status,
+          'priority' => $prio[$row->priority],
           'project_name' => $row->pname,
+          'country_id' => $row->cid,
+          'client_id' => $row->client_id,
           'data fill' => $fill . '%',
           'owner' => $row->owner,
+          'main project id' => ($row->main == null)? 'yes':$row->main,
           'last_modified' => date('Y-m-d H:i:s', $stamp),
         ];
       }
