@@ -235,6 +235,17 @@ interface ProjectServiceInterface {
   public function getProjectFinance($project_code);
 
   /**
+   * Search any document by name.
+   *
+   * @param string $document_name
+   *   The document name.
+   *
+   * @return array
+   *   A list of matching project documents.
+   */
+  public function searchAllDocument($document_name);
+
+  /**
    * Download a project document by document ID.
    *
    * @param int $document_id

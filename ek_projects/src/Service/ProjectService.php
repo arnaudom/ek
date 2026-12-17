@@ -888,6 +888,61 @@ class ProjectService implements ProjectServiceInterface {
   /**
    * {@inheritdoc}
    */
+  public function searchAllDocument($document_name) {
+    try {
+      $uid = \Drupal::currentUser()->id();
+      $return = [];
+      $document_name = trim($document_name);
+      $key = '%' . $this->extdb->escapeLike($document_name) . '%';
+      $query = $this->extdb->select('ek_project', 'p');
+      $query->fields('p', ['pcode', 'pname']);
+      $query->addField('p', 'id', 'pid');
+      $query->leftJoin('ek_project_documents', 'd', 'p.pcode = d.pcode');
+      $query->fields('d', ['id', 'fid', 'filename', 'date', 'size']);
+      $query->distinct();
+      $query->condition('d.filename', $key, 'LIKE');
+
+      $results = $query->execute();
+      $count = 0;
+      while ($result = $results->fetchObject()) {
+        if (
+          !empty($result->id)
+          && $result->fid != '0'
+          && \Drupal::service('project.service')->validate_file_access($result->id)
+        ) {
+          $filename = htmlspecialchars($result->filename, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+          $return[] = [
+            'id' => $result->id,
+            'filename' => $filename,
+            'date' => date('Y-m-d', $result->date),
+            'size' => $result->size,
+            'pcode' => $result->pid,
+            'pname' => $result->pname,
+          ];
+          $count++;
+        }
+      }
+
+      return [
+          'success' => TRUE,
+          'message' => $return,
+          'count' => $count
+      ];
+      
+
+    }
+    catch (\Exception $e) {
+      $this->logger->error('Error searching project documents: @message', [
+        '@message' => $e->getMessage(),
+      ]);
+      throw new \RuntimeException('Unable to search project documents.', 0, $e);
+    }
+
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function downloadProjectDocument($document_id) {
     try {
       $query = $this->extdb->select('ek_project_documents', 'd')
