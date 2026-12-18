@@ -1144,6 +1144,61 @@ class SalesService implements SalesServiceInterface {
         }
     }
 
+
+  /**
+   * {@inheritdoc}
+   */
+  public function searchAllDocument($document_name) {
+    try {
+      $uid = \Drupal::currentUser()->id();
+      $return = [];
+      $document_name = trim($document_name);
+      $key = '%' . $this->extdb->escapeLike($document_name) . '%';
+      $query = $this->extdb->select('ek_address_book', 'ab');
+      $query->fields('ab', ['name']);
+      $query->leftJoin('ek_sales_documents', 's', 's.abid = ab.id');
+      $query->fields('s', ['id', 'filename','comment','folder', 'date', 'size']);
+      $query->distinct();
+      $query->condition('s.filename', $key, 'LIKE');
+
+      $results = $query->execute();
+      $count = 0;
+      while ($result = $results->fetchObject()) {
+        if (
+          !empty($result->id)
+          // insert access filter to module ?
+        ) {
+          $filename = htmlspecialchars($result->filename, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+          $return[] = [
+            'id' => $result->id,
+            'filename' => $filename,
+            'date' => date('Y-m-d', $result->date),
+            'size' => $result->size,
+            'client' => $result->name,
+            'folder' => $result->folder,
+            'comment' => $result->comment,
+          ];
+          $count++;
+        }
+      }
+
+      return [
+          'success' => TRUE,
+          'message' => $return,
+          'count' => $count
+      ];
+      
+
+    }
+    catch (\Exception $e) { dpm($e->getMessage());
+      $this->logger->error('Error searching sales documents: @message', [
+        '@message' => $e->getMessage(),
+      ]);
+      throw new \RuntimeException('Unable to search sales documents.', 0, $e);
+    }
+
+  }
+
     /**
      * {@inheritdoc}
      */
